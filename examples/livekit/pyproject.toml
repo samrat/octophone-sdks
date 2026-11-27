@@ -1,0 +1,18 @@
+[project]
+name = "octophone-livekit-example"
+version = "0.1.0"
+description = "LiveKit Agents + Gemini Live voice agent connected to Octophone (Direct WebRTC)."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "octophone",
+    "httpx>=0.28.0",
+    "livekit-agents[google]>=1.0.0",
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+    "python-dotenv>=1.0.0",
+    "websockets>=12.0",
+]
+
+[tool.uv.sources]
+octophone = { path = "../../python", editable = true }

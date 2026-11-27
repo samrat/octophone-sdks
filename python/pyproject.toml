@@ -1,0 +1,88 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "octophone"
+version = "0.1.0"
+description = "Python SDK for Octophone — the native phone for your voice agents."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "Samrat Man Singh", email = "samratmansingh@gmail.com" },
+]
+keywords = [
+    "octophone",
+    "voice-ai",
+    "webrtc",
+    "pipecat",
+    "livekit",
+    "gemini",
+    "openai",
+    "realtime",
+    "callkit",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Typing :: Typed",
+]
+dependencies = [
+    "websockets>=12.0",
+]
+
+[project.urls]
+Homepage = "https://octophone.dev"
+Source = "https://github.com/samrat/octophone-sdks"
+Issues = "https://github.com/samrat/octophone-sdks/issues"
+
+[project.optional-dependencies]
+webrtc = [
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+]
+pipecat = [
+    "pipecat-ai>=1.3.0",
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+]
+livekit = [
+    "livekit-agents>=1.0.0",
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+]
+gemini = [
+    "google-genai>=1.0.0",
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+]
+openai = [
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["octophone*"]
+
+[tool.setuptools.package-data]
+octophone = ["py.typed"]

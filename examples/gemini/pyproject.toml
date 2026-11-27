@@ -1,0 +1,14 @@
+[project]
+name = "octophone-gemini-example"
+version = "0.1.0"
+description = "Direct Gemini Live + Octophone WebRTC voice agent (zero Pipecat/LiveKit dependencies)."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "octophone[webrtc]",
+    "google-genai>=1.0.0",
+    "pillow>=10.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[tool.uv.sources]
+octophone = { path = "../../python", editable = true }

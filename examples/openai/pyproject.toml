@@ -1,0 +1,12 @@
+[project]
+name = "octophone-openai-example"
+version = "0.1.0"
+description = "Direct OpenAI Realtime + Octophone WebRTC voice agent (zero Pipecat/LiveKit dependencies)."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "octophone[openai]",
+    "python-dotenv>=1.0.0",
+]
+
+[tool.uv.sources]
+octophone = { path = "../../python", editable = true }

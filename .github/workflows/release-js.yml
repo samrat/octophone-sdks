@@ -1,0 +1,35 @@
+name: Release JS SDK
+
+on:
+  push:
+    tags:
+      - "js-v*"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/octophone
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Run tests
+        working-directory: js
+        run: npm test
+      - name: Type-check definitions
+        working-directory: js
+        run: npx --yes -p typescript tsc --noEmit --strict --lib es2022,dom --module nodenext --moduleResolution nodenext index.d.ts
+      - name: Publish to npm
+        working-directory: js
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

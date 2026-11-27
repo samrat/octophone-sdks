@@ -1,0 +1,17 @@
+[project]
+name = "octophone-pipecat-example"
+version = "0.1.0"
+description = "Pipecat + Gemini Live voice agent connected to Octophone (Direct WebRTC)."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "octophone",
+    "pipecat-ai[google]>=1.3.0",
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
+    "python-dotenv>=1.0.0",
+    "websockets>=12.0",
+]
+
+[tool.uv.sources]
+octophone = { path = "../../python", editable = true }

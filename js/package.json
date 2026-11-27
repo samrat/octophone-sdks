@@ -1,0 +1,46 @@
+{
+  "name": "octophone",
+  "version": "0.1.0",
+  "description": "Zero-dependency JavaScript/TypeScript SDK for Octophone — the native phone for your voice agents.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Samrat Man Singh <samratmansingh@gmail.com>",
+  "homepage": "https://octophone.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/samrat/octophone-sdks.git",
+    "directory": "js"
+  },
+  "bugs": {
+    "url": "https://github.com/samrat/octophone-sdks/issues"
+  },
+  "keywords": [
+    "octophone",
+    "voice-ai",
+    "webrtc",
+    "websocket",
+    "realtime",
+    "voice-agents"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./octophone.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./octophone.mjs",
+      "default": "./octophone.mjs"
+    }
+  },
+  "files": [
+    "octophone.mjs",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
