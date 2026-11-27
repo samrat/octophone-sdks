@@ -22,9 +22,9 @@ jobs:
       - name: Install core SDK and run unit tests
         working-directory: python
         run: |
-          uv venv
-          uv pip install -e ".[dev]"
-          uv run pytest tests/test_octophone_client.py -v
+          uv venv .venv
+          uv pip install --python .venv -e ".[dev]"
+          .venv/bin/pytest tests/test_octophone_client.py -v
 
   python-pipecat-wheels:
     name: Python aiortc/av/pipecat wheels (${{ matrix.os }})
@@ -41,9 +41,9 @@ jobs:
       - name: Verify binary wheels install cleanly for .[pipecat]
         working-directory: python
         run: |
-          uv venv
-          uv pip install ".[pipecat]"
-          uv run python -c "import aiortc, av, numpy, octophone, octophone.webrtc, octophone.pipecat; print('OK:', octophone.DEFAULT_URL)"
+          uv venv .venv
+          uv pip install --python .venv ".[pipecat]"
+          .venv/bin/python -c "import aiortc, av, numpy, octophone, octophone.webrtc, octophone.pipecat; print('OK:', octophone.DEFAULT_URL)"
       - name: Build sdist and wheel
         working-directory: python
         run: uv build

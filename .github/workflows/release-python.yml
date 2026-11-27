@@ -24,9 +24,9 @@ jobs:
       - name: Verify .[pipecat] wheels and core tests
         working-directory: python
         run: |
-          uv venv
-          uv pip install -e ".[pipecat,dev]"
-          uv run pytest tests/test_octophone_client.py -v
+          uv venv .venv
+          uv pip install --python .venv -e ".[pipecat,dev]"
+          .venv/bin/pytest tests/test_octophone_client.py -v
 
   build-and-publish:
     needs: verify
