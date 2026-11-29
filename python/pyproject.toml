@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "octophone"
 version = "0.1.0"
-description = "Python SDK for Octophone — the native phone for your voice agents."
+description = "Python SDK for Octophone — an app for your voice agent."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -39,7 +39,13 @@ classifiers = [
 ]
 dependencies = [
     "websockets>=12.0",
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "numpy>=1.24.0",
 ]
+
+[project.scripts]
+octophone = "octophone.cli:main"
 
 [project.urls]
 Homepage = "https://octophone.dev"
@@ -47,34 +53,17 @@ Source = "https://github.com/samrat/octophone-sdks"
 Issues = "https://github.com/samrat/octophone-sdks/issues"
 
 [project.optional-dependencies]
-webrtc = [
-    "aiortc>=1.9.0",
-    "av>=12.0.0",
-    "numpy>=1.24.0",
-]
+webrtc = []
 pipecat = [
     "pipecat-ai>=1.3.0",
-    "aiortc>=1.9.0",
-    "av>=12.0.0",
-    "numpy>=1.24.0",
 ]
 livekit = [
     "livekit-agents>=1.0.0",
-    "aiortc>=1.9.0",
-    "av>=12.0.0",
-    "numpy>=1.24.0",
 ]
 gemini = [
     "google-genai>=1.0.0",
-    "aiortc>=1.9.0",
-    "av>=12.0.0",
-    "numpy>=1.24.0",
 ]
-openai = [
-    "aiortc>=1.9.0",
-    "av>=12.0.0",
-    "numpy>=1.24.0",
-]
+openai = []
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",

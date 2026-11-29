@@ -1,6 +1,8 @@
 # octophone
 
-Zero-dependency JavaScript / TypeScript SDK for [**Octophone**](https://octophone.dev) — the native phone for your voice agents.
+Zero-dependency JavaScript / TypeScript SDK for [**Octophone**](https://octophone.dev) — an app for your voice agent.
+
+Connect your voice agents straight to your iPhone (native lock-screen ringing, HD WebRTC audio, mid-call approval cards) without shipping a mobile app or buying phone numbers. Pure audio-in / audio-out relay with zero STT/TTS markup.
 
 Works in **Node.js 22+**, **browsers**, **Deno**, and **edge runtimes** using standard `WebSocket` and `RTCPeerConnection`.
 
@@ -12,33 +14,14 @@ npm install octophone
 
 ## Quickstart
 
-### Managed Voice & Chat (`text_bridge`)
-
-```js
-import { Octophone } from "octophone"
-
-// Reads OCTOPHONE_TOKEN (or BOT_TOKEN) and OCTOPHONE_URL from process.env when omitted
-const bot = new Octophone()
-
-bot.onTurn(async (turn) => {
-  console.log(`[${turn.channel}] You: ${turn.text}`)
-  turn.delta(`Heard you say: ${turn.text}`)
-  turn.done()
-})
-
-const info = await bot.connect()
-console.log(`Connected "${info.name}" (@${info.handle})`)
-```
-
 ### Direct WebRTC Media Peer
 
 ```js
 import { Octophone } from "octophone"
 import { RTCPeerConnection } from "werift" // or native globalThis.RTCPeerConnection in browsers/Deno
 
-const bot = new Octophone(process.env.OCTOPHONE_TOKEN, {
-  mode: "realtime",
-})
+// Reads OCTOPHONE_TOKEN and OCTOPHONE_URL from process.env when omitted
+const bot = new Octophone()
 
 bot.onCallStarted(async (ev) => {
   const session = await bot.joinWebRTC(ev.call_id, { RTCPeerConnection })
@@ -66,8 +49,8 @@ const bot = new Octophone({
 
 | Environment Variable | Default | Purpose |
 | --- | --- | --- |
-| `OCTOPHONE_TOKEN` | *(required; falls back to `BOT_TOKEN`)* | Bot contact token |
-| `OCTOPHONE_URL` | `wss://api.octophone.dev/bot/v1` | WebSocket gateway URL (override for local/self-hosted dev) |
+| `OCTOPHONE_TOKEN` | *(required)* | Bot contact token |
+| `OCTOPHONE_URL` | `wss://api.octophone.dev/bot/v1` | WebSocket gateway URL (override for local dev) |
 
 ## Links
 

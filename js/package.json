@@ -1,7 +1,7 @@
 {
   "name": "octophone",
   "version": "0.1.0",
-  "description": "Zero-dependency JavaScript/TypeScript SDK for Octophone — the native phone for your voice agents.",
+  "description": "Zero-dependency JavaScript/TypeScript SDK for Octophone — an app for your voice agent.",
   "type": "module",
   "license": "MIT",
   "author": "Samrat Man Singh <samratmansingh@gmail.com>",

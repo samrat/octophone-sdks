@@ -3,10 +3,9 @@ Octophone Python SDK (async outbound WebSocket over `/bot/v1` + Direct WebRTC).
 
 Supports:
   * Direct WebRTC audio-in / audio-out peers (`mode="realtime"`) — zero STT/TTS
-    in Octophone; connect Pipecat, LiveKit, OpenAI Realtime, or Gemini Live
+    in Octophone; connect Pipecat, LiveKit, OpenAI Live, or Gemini Live
     straight to your iPhone (CallKit) or browser.
-  * Managed voice & chat turns (`mode="text_bridge"`), sideband approval cards,
-    and unified call transcripts.
+  * Mid-call sideband approval cards and unified call transcripts.
 
 Requires:
   * Core: `pip install websockets`
@@ -19,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from dataclasses import dataclass, field
+import sys
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlencode
 
@@ -33,55 +33,6 @@ HandlerFn = Callable[[Any], Awaitable[None] | None]
 async def _maybe_await(result: Any) -> None:
     if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
         await result
-
-
-@dataclass
-class Turn:
-    turn_id: str
-    thread_id: str
-    call_id: str | None
-    channel: str
-    user: dict[str, Any]
-    text: str
-    frames: list[dict[str, Any]]
-    _send: Callable[[dict[str, Any]], Awaitable[None]]
-    interrupted: asyncio.Event = field(default_factory=asyncio.Event)
-    spoken_text: str = ""
-    dropped_ms: int | None = None
-    _finished: bool = False
-
-    async def set_state(self, state: str, label: str | None = None) -> None:
-        await self._send(
-            {
-                "type": "bot.state",
-                "turn_id": self.turn_id,
-                "call_id": self.call_id,
-                "state": state,
-                "label": label,
-            }
-        )
-
-    async def delta(self, text: str) -> None:
-        if not self.interrupted.is_set() and text:
-            await self._send({"type": "reply.delta", "turn_id": self.turn_id, "text": text})
-
-    async def card(
-        self, title: str, body: str = "", actions: list[dict[str, str]] | None = None
-    ) -> None:
-        await self._send(
-            {
-                "type": "reply.card",
-                "turn_id": self.turn_id,
-                "title": title,
-                "body": body,
-                "actions": actions or [],
-            }
-        )
-
-    async def done(self) -> None:
-        if not self._finished:
-            self._finished = True
-            await self._send({"type": "reply.done", "turn_id": self.turn_id})
 
 
 @dataclass
@@ -111,28 +62,22 @@ class Octophone:
         mode: str | None = None,
         reconnect_seconds: float = 2.0,
     ) -> None:
-        self.token = (
-            token
-            or os.environ.get("OCTOPHONE_TOKEN")
-            or os.environ.get("BOT_TOKEN")
-            or ""
-        )
+        self.token = token or os.environ.get("OCTOPHONE_TOKEN") or ""
         if not self.token:
-            raise ValueError("Octophone requires a token (set OCTOPHONE_TOKEN or BOT_TOKEN)")
+            raise ValueError("Octophone requires a token (set OCTOPHONE_TOKEN)")
 
         self.url = url or os.environ.get("OCTOPHONE_URL") or DEFAULT_URL
         if capabilities is not None:
             self.capabilities = dict(capabilities)
-        elif mode in ("realtime", "webrtc"):
+        elif mode in (None, "realtime", "webrtc"):
             self.capabilities = {"mode": "realtime", "audio": True, "cards": True}
         else:
-            self.capabilities = {"mode": mode or "text_bridge", "cards": True, "vision": True}
+            self.capabilities = {"mode": mode, "audio": True, "cards": True}
 
         self.reconnect_seconds = reconnect_seconds
         self.bot_info: dict[str, Any] | None = None
 
         self._connected_handler: HandlerFn | None = None
-        self._turn_handler: HandlerFn | None = None
         self._card_handler: HandlerFn | None = None
         self._call_started_handler: HandlerFn | None = None
         self._call_ended_handler: HandlerFn | None = None
@@ -145,17 +90,12 @@ class Octophone:
         self._ready_event = asyncio.Event()
         self._closed = False
 
-        self._active_turns: dict[str, tuple[Turn, asyncio.Task[Any]]] = {}
         self._pending_requests: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._webrtc_sessions: dict[str, Any] = {}
         self._ref_seq = 0
 
     def on_connected(self, fn: HandlerFn):
         self._connected_handler = fn
-        return fn
-
-    def on_turn(self, fn: HandlerFn):
-        self._turn_handler = fn
         return fn
 
     def on_card_action(self, fn: HandlerFn):
@@ -337,7 +277,11 @@ class Octophone:
         publish: list[str] | None = None,
         connect_timeout: float = 15.0,
     ) -> Any:
-        """Join an active call directly as an `aiortc` WebRTC media peer."""
+        """Join an active (or ringing) call directly as an `aiortc` WebRTC media peer."""
+        existing = self._webrtc_sessions.get(call_id)
+        if existing is not None and not getattr(existing, "_closed", True):
+            return existing
+
         from octophone.webrtc import WebRTCCallSession
 
         session = WebRTCCallSession(
@@ -421,8 +365,18 @@ class Octophone:
             except Exception as exc:
                 if self._closed:
                     break
+                close_code = getattr(getattr(exc, "rcvd", None), "code", None)
+                if close_code in (4001, 4003):
+                    reason = getattr(getattr(exc, "rcvd", None), "reason", "") or str(exc)
+                    print(
+                        f"[octophone] disconnected ({close_code}: {reason}); not reconnecting.",
+                        file=sys.stderr,
+                    )
+                    self._closed = True
+                    break
                 print(
-                    f"[octophone] disconnected from {self.url} ({exc}); reconnecting in {self.reconnect_seconds}s..."
+                    f"[octophone] disconnected from {self.url} ({exc}); reconnecting in {self.reconnect_seconds}s...",
+                    file=sys.stderr,
                 )
                 await asyncio.sleep(self.reconnect_seconds)
             finally:
@@ -431,10 +385,6 @@ class Octophone:
                 if self._heartbeat_task is not None:
                     self._heartbeat_task.cancel()
                     self._heartbeat_task = None
-                for turn, task in list(self._active_turns.values()):
-                    turn.interrupted.set()
-                    task.cancel()
-                self._active_turns.clear()
                 for fut in list(self._pending_requests.values()):
                     if not fut.done():
                         fut.set_exception(ConnectionError("WebSocket disconnected"))
@@ -501,41 +451,6 @@ class Octophone:
             asyncio.create_task(_maybe_await(self._call_text_handler(msg)))
             return
 
-        if kind == "turn.create" and self._turn_handler is not None:
-            turn = Turn(
-                turn_id=msg["turn_id"],
-                thread_id=msg.get("thread_id", ""),
-                call_id=msg.get("call_id"),
-                channel=msg.get("channel", "chat"),
-                user=msg.get("user", {}),
-                text=msg.get("input", {}).get("text", ""),
-                frames=msg.get("input", {}).get("frames", []),
-                _send=self.send,
-            )
-
-            async def _runner() -> None:
-                try:
-                    await _maybe_await(self._turn_handler(turn))
-                except asyncio.CancelledError:
-                    pass
-                finally:
-                    if not turn.interrupted.is_set():
-                        await turn.done()
-                    self._active_turns.pop(turn.turn_id, None)
-
-            self._active_turns[turn.turn_id] = (turn, asyncio.create_task(_runner()))
-            return
-
-        if kind == "turn.interrupted":
-            entry = self._active_turns.pop(msg.get("turn_id", ""), None)
-            if entry:
-                turn, task = entry
-                turn.spoken_text = msg.get("spoken_text", "")
-                turn.dropped_ms = msg.get("dropped_ms")
-                turn.interrupted.set()
-                task.cancel()
-            return
-
         if kind == "card.action" and self._card_handler is not None:
             action = CardAction(
                 thread_id=msg.get("thread_id", ""),
@@ -547,4 +462,4 @@ class Octophone:
             asyncio.create_task(_maybe_await(self._card_handler(action)))
 
 
-__all__ = ["DEFAULT_URL", "Octophone", "CardAction", "Turn"]
+__all__ = ["DEFAULT_URL", "Octophone", "CardAction"]

@@ -1,7 +1,7 @@
 export declare const DEFAULT_URL: "wss://api.octophone.dev/bot/v1"
 
 export interface OctophoneCapabilities {
-  mode?: "text_bridge" | "realtime" | "webrtc" | (string & {})
+  mode?: "realtime" | "webrtc" | (string & {})
   audio?: boolean
   video?: boolean
   cards?: boolean
@@ -10,12 +10,12 @@ export interface OctophoneCapabilities {
 }
 
 export interface OctophoneOptions {
-  /** Bot token. Falls back to `OCTOPHONE_TOKEN` or `BOT_TOKEN` in `process.env`. */
+  /** Bot token. Falls back to `OCTOPHONE_TOKEN` in `process.env`. */
   token?: string
   /** WebSocket gateway URL. Defaults to `OCTOPHONE_URL` or `wss://api.octophone.dev/bot/v1`. */
   url?: string
-  /** Shorthand capability mode (`"realtime"` / `"webrtc"` or `"text_bridge"`). */
-  mode?: "text_bridge" | "realtime" | "webrtc" | (string & {})
+  /** Shorthand capability mode (`"realtime"` / `"webrtc"`). Defaults to `"realtime"`. */
+  mode?: "realtime" | "webrtc" | (string & {})
   /** Explicit capabilities payload advertised in `bot.ready`. */
   capabilities?: OctophoneCapabilities
   /** Delay in milliseconds before reconnecting after a disconnect (`0` disables reconnect). */
@@ -40,33 +40,6 @@ export interface Card {
   body?: string
   actions?: CardActionOption[]
   [key: string]: unknown
-}
-
-export interface TurnUser {
-  id?: string
-  name?: string
-  [key: string]: unknown
-}
-
-export interface TurnFrame {
-  [key: string]: unknown
-}
-
-export interface Turn {
-  turnId: string
-  threadId: string
-  callId: string | null
-  channel: "voice" | "chat" | (string & {})
-  user: TurnUser | undefined
-  text: string
-  frames: TurnFrame[]
-  signal: AbortSignal
-  spokenText: string
-  droppedMs: number | null
-  setState(state: string, label?: string): void
-  delta(text: string): void
-  card(card: Card): void
-  done(): void
 }
 
 export interface CardActionEvent {
@@ -224,7 +197,6 @@ export declare class Octophone {
 
   constructor(token?: string | OctophoneOptions, opts?: OctophoneOptions)
 
-  onTurn(fn: (turn: Turn) => void | Promise<void>): this
   onCardAction(fn: (action: CardActionEvent) => void | Promise<void>): this
   onCallStarted(fn: (event: CallStartedEvent) => void | Promise<void>): this
   onCallEnded(fn: (event: CallEndedEvent) => void | Promise<void>): this

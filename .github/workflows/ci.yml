@@ -24,7 +24,7 @@ jobs:
         run: |
           uv venv .venv
           uv pip install --python .venv -e ".[dev]"
-          .venv/bin/pytest tests/test_octophone_client.py -v
+          .venv/bin/pytest tests/test_octophone_client.py tests/test_octophone_cli.py -v
 
   python-pipecat-wheels:
     name: Python aiortc/av/pipecat wheels (${{ matrix.os }})

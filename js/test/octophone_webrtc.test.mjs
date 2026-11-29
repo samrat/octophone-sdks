@@ -144,7 +144,7 @@ test("WebRTCCallSession runs full direct WebRTC signaling handshake over /bot/v1
   assert.equal(sent.at(-1).type, "webrtc.leave")
 })
 
-test("Octophone defaults to production URL and reads OCTOPHONE_TOKEN with BOT_TOKEN fallback", () => {
+test("Octophone defaults to production URL, realtime mode, and reads OCTOPHONE_TOKEN without BOT_TOKEN fallback", () => {
   const prevOctoToken = process.env.OCTOPHONE_TOKEN
   const prevBotToken = process.env.BOT_TOKEN
   const prevUrl = process.env.OCTOPHONE_URL
@@ -157,17 +157,20 @@ test("Octophone defaults to production URL and reads OCTOPHONE_TOKEN with BOT_TO
     assert.throws(() => new Octophone(), /OCTOPHONE_TOKEN/)
 
     process.env.BOT_TOKEN = "op_legacy"
-    const legacy = new Octophone()
-    assert.equal(legacy.token, "op_legacy")
-    assert.equal(legacy.url, DEFAULT_URL)
-    assert.equal(legacy.url, "wss://api.octophone.dev/bot/v1")
+    assert.throws(() => new Octophone(), /OCTOPHONE_TOKEN/)
 
     process.env.OCTOPHONE_TOKEN = "op_primary"
+    const defaults = new Octophone()
+    assert.equal(defaults.token, "op_primary")
+    assert.equal(defaults.url, DEFAULT_URL)
+    assert.equal(defaults.url, "wss://api.octophone.dev/bot/v1")
+    assert.deepEqual(defaults.capabilities, {mode: "realtime", audio: true, cards: true})
+
     process.env.OCTOPHONE_URL = "ws://localhost:4050/bot/v1"
-    const primary = new Octophone({mode: "realtime"})
-    assert.equal(primary.token, "op_primary")
-    assert.equal(primary.url, "ws://localhost:4050/bot/v1")
-    assert.deepEqual(primary.capabilities, {mode: "realtime", audio: true, cards: true})
+    const customUrl = new Octophone({mode: "realtime"})
+    assert.equal(customUrl.token, "op_primary")
+    assert.equal(customUrl.url, "ws://localhost:4050/bot/v1")
+    assert.deepEqual(customUrl.capabilities, {mode: "realtime", audio: true, cards: true})
   } finally {
     if (prevOctoToken === undefined) delete process.env.OCTOPHONE_TOKEN
     else process.env.OCTOPHONE_TOKEN = prevOctoToken

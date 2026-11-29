@@ -1,8 +1,8 @@
 # Octophone SDKs
 
-Official SDKs and examples for [**Octophone**](https://octophone.dev) — the native phone for your voice agents.
+Official SDKs and examples for [**Octophone**](https://octophone.dev) — an app for your voice agent.
 
-Connect your Pipecat, LiveKit, OpenAI Live, Gemini Live, or custom voice/chat agents straight to your iPhone (native CallKit ringing, 48 kHz HD Opus WebRTC, mid-call sideband approval cards).
+Connect your Pipecat, LiveKit, OpenAI Realtime, Gemini Live, or custom voice agents straight to your iPhone — native lock-screen ringing, HD WebRTC audio, and mid-call approval cards, without shipping a mobile app or buying phone numbers. Pure audio-in / audio-out relay with zero STT/TTS markup.
 
 ## Packages
 
@@ -10,6 +10,23 @@ Connect your Pipecat, LiveKit, OpenAI Live, Gemini Live, or custom voice/chat ag
 | --- | --- | --- | --- |
 | **Python SDK** | PyPI (`octophone`) | [`python/`](./python) | `pip install octophone` |
 | **JavaScript / TypeScript SDK** | npm (`octophone`) | [`js/`](./js) | `npm install octophone` |
+
+## Zero-Install CLI (`uvx`)
+
+Test your iPhone connection or ring yourself directly from the terminal with zero project setup:
+
+```sh
+# 1. Zero-key smoke test: ring your iPhone and loop back 48 kHz Opus audio
+OCTOPHONE_TOKEN=op_... uvx octophone echo --ring
+
+# 2. Live voice call using your own OpenAI or Gemini API key
+OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring "Deploy ready?"
+OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring "Deploy ready?"
+
+# 3. Pipe raw 16 kHz PCM into a native iPhone call (or push an approval card)
+say "Build passed" -o - --data-format=LEI16@16000 \
+  | OCTOPHONE_TOKEN=op_... uvx octophone call --ring "CI Alert" --stdin
+```
 
 ## Python Quickstart
 
@@ -46,12 +63,15 @@ npm install octophone
 
 ```js
 import { Octophone } from "octophone"
+import { RTCPeerConnection } from "werift" // or native globalThis.RTCPeerConnection in browsers/Deno
 
 const bot = new Octophone() // reads OCTOPHONE_TOKEN from env
 
-bot.onTurn(async (turn) => {
-  turn.delta(`Heard you say: ${turn.text}`)
-  turn.done()
+bot.onCallStarted(async (ev) => {
+  const session = await bot.joinWebRTC(ev.call_id, { RTCPeerConnection })
+  session.on("track", ({ track }) => {
+    console.log(`Remote ${track.kind} track live`)
+  })
 })
 
 await bot.connect()
@@ -65,8 +85,7 @@ See [`js/README.md`](./js/README.md) for Direct WebRTC and TypeScript usage.
 - [`examples/livekit/`](./examples/livekit) — LiveKit Agents + Gemini Live over Direct WebRTC
 - [`examples/gemini/`](./examples/gemini) — Direct Gemini Live (`google-genai`) with zero frameworks
 - [`examples/openai/`](./examples/openai) — Direct OpenAI Live (`gpt-live-1.1`) with zero frameworks
-- [`examples/echo_bot.mjs`](./examples/echo_bot.mjs), [`examples/llm_bot.mjs`](./examples/llm_bot.mjs), [`examples/claude_code_bot.mjs`](./examples/claude_code_bot.mjs), [`examples/realtime_bot.mjs`](./examples/realtime_bot.mjs) — Node.js bots
-- [`examples/python_bot.py`](./examples/python_bot.py) — Minimal Python echo bot
+- [`examples/realtime_bot.mjs`](./examples/realtime_bot.mjs) — Node.js Direct WebRTC bot
 
 ## Configuration
 
@@ -74,8 +93,8 @@ Both SDKs default to the hosted Octophone gateway (`wss://api.octophone.dev/bot/
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OCTOPHONE_TOKEN` | *(required; falls back to `BOT_TOKEN`)* | Bot contact token |
-| `OCTOPHONE_URL` | `wss://api.octophone.dev/bot/v1` | Gateway WebSocket URL (override for local/self-hosted dev) |
+| `OCTOPHONE_TOKEN` | *(required)* | Bot contact token |
+| `OCTOPHONE_URL` | `wss://api.octophone.dev/bot/v1` | Gateway WebSocket URL (override for local dev) |
 
 ## License
 

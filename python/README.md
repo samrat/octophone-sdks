@@ -1,21 +1,37 @@
 # octophone
 
-Python SDK for [**Octophone**](https://octophone.dev) — the native phone for your voice agents.
+Python SDK for [**Octophone**](https://octophone.dev) — an app for your voice agent.
 
-Connect your Pipecat, LiveKit, OpenAI Live, Gemini Live, or custom voice agents straight to your iPhone (native CallKit ringing, 48 kHz HD Opus WebRTC, mid-call sideband approval cards).
+Connect your Pipecat, LiveKit, OpenAI Realtime, Gemini Live, or custom voice agents straight to your iPhone — native lock-screen ringing, HD WebRTC audio, and mid-call approval cards, without shipping a mobile app or buying phone numbers. Pure audio-in / audio-out relay with zero STT/TTS markup.
 
 ## Installation
 
 ```sh
-# Core async WebSocket client
+# Core SDK + Direct WebRTC + CLI (`octophone` command)
 pip install octophone
 
-# With optional framework / WebRTC extras
+# With optional framework / model extras
 pip install "octophone[pipecat]"
 pip install "octophone[livekit]"
 pip install "octophone[gemini]"
-pip install "octophone[openai]"
-pip install "octophone[webrtc]"
+```
+
+## CLI (`uvx`)
+
+```sh
+# Zero-key HD WebRTC audio loopback
+OCTOPHONE_TOKEN=op_... uvx octophone echo --ring
+
+# Live voice call using your own API key
+OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring "Deploy ready?"
+OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring "Deploy ready?"
+
+# Pipe raw PCM (s16le) over stdin/stdout, or push a mid-call approval card
+say "Build passed" -o - --data-format=LEI16@16000 \
+  | OCTOPHONE_TOKEN=op_... uvx octophone call --ring "CI Alert" --stdin
+
+OCTOPHONE_TOKEN=op_... uvx octophone call --ring "Promote?" \
+  --card "Promote v2.4.1?" --actions "Approve,Rollback"
 ```
 
 ## Quickstart
@@ -95,28 +111,12 @@ async def on_call(ev):
 asyncio.run(bot.run())
 ```
 
-### Managed Voice & Chat (`text_bridge`)
-
-```python
-import asyncio
-from octophone import Octophone
-
-bot = Octophone()  # reads OCTOPHONE_TOKEN
-
-@bot.on_turn
-async def handle(turn):
-    await turn.delta(f"Heard you say: {turn.text}")
-    await turn.done()
-
-asyncio.run(bot.run())
-```
-
 ## Configuration
 
 | Environment Variable | Default | Purpose |
 | --- | --- | --- |
-| `OCTOPHONE_TOKEN` | *(required; falls back to `BOT_TOKEN`)* | Bot contact token |
-| `OCTOPHONE_URL` | `wss://api.octophone.dev/bot/v1` | WebSocket gateway URL (override for local/self-hosted dev) |
+| `OCTOPHONE_TOKEN` | *(required)* | Bot contact token |
+| `OCTOPHONE_URL` | `wss://api.octophone.dev/bot/v1` | WebSocket gateway URL (override for local dev) |
 
 ## Links
 

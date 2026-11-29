@@ -286,14 +286,25 @@ class WebRTCCallSession:
             self.participants = joined.get("participants") or []
             self._emit("participants", self.participants)
 
+            # Cloudflare Realtime SFU is ICE-lite: it learns the bot's public
+            # address from incoming UDP connectivity checks (peer-reflexive), so
+            # STUN (`srflx`) gathering isn't needed and causes `aioice` to block
+            # ~5s per unreachable/VPN interface waiting for STUN timeouts. Keep
+            # only TURN relay servers if configured.
             rtc_servers = []
             for entry in self.ice_servers:
-                urls = entry.get("urls")
-                if not urls:
+                raw_urls = entry.get("urls")
+                if not raw_urls:
+                    continue
+                url_list = [raw_urls] if isinstance(raw_urls, str) else list(raw_urls)
+                turn_urls = [
+                    u for u in url_list if isinstance(u, str) and u.lower().startswith(("turn:", "turns:"))
+                ]
+                if not turn_urls:
                     continue
                 rtc_servers.append(
                     RTCIceServer(
-                        urls=urls,
+                        urls=turn_urls if len(turn_urls) > 1 else turn_urls[0],
                         username=entry.get("username"),
                         credential=entry.get("credential"),
                     )
@@ -424,8 +435,9 @@ class WebRTCCallSession:
                         self.pc.localDescription.sdp,
                     )
                 except Exception as exc:
-                    logger.exception("[octophone webrtc] renegotiate failed: %s", exc)
-                    self._emit("error", exc)
+                    if not self._closed and not isinstance(exc, (ConnectionError, asyncio.CancelledError)):
+                        logger.exception("[octophone webrtc] renegotiate failed: %s", exc)
+                        self._emit("error", exc)
             return
 
         if kind == "webrtc.close":
@@ -448,8 +460,9 @@ class WebRTCCallSession:
                         RTCSessionDescription(sdp=resp["sdp"], type="answer")
                     )
                 except Exception as exc:
-                    logger.exception("[octophone webrtc] close_offer failed: %s", exc)
-                    self._emit("error", exc)
+                    if not self._closed and not isinstance(exc, (ConnectionError, asyncio.CancelledError)):
+                        logger.exception("[octophone webrtc] close_offer failed: %s", exc)
+                        self._emit("error", exc)
             return
 
         if kind == "webrtc.tracks":

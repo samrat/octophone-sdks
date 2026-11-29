@@ -1,5 +1,5 @@
 // Zero-dependency Octophone JavaScript SDK (Node 22+, browsers, Deno, edge runtimes).
-// Supports both managed voice bridge and direct WebRTC media peer bots.
+// Supports direct WebRTC media peer bots over /bot/v1.
 
 export const DEFAULT_URL = "wss://api.octophone.dev/bot/v1"
 
@@ -316,37 +316,30 @@ export class Octophone {
       token = opts.token
     }
 
-    const resolvedToken = token || opts.token || getEnv("OCTOPHONE_TOKEN") || getEnv("BOT_TOKEN") || ""
+    const resolvedToken = token || opts.token || getEnv("OCTOPHONE_TOKEN") || ""
     if (!resolvedToken) {
-      throw new Error("Octophone requires a token (pass token or set OCTOPHONE_TOKEN / BOT_TOKEN)")
+      throw new Error("Octophone requires a token (pass token or set OCTOPHONE_TOKEN)")
     }
 
     this.token = resolvedToken
     this.url = opts.url || getEnv("OCTOPHONE_URL") || DEFAULT_URL
     if (opts.capabilities) {
       this.capabilities = {...opts.capabilities}
-    } else if (opts.mode === "realtime" || opts.mode === "webrtc") {
+    } else if (!opts.mode || opts.mode === "realtime" || opts.mode === "webrtc") {
       this.capabilities = {mode: "realtime", audio: true, cards: true}
     } else {
-      this.capabilities = {mode: opts.mode || "text_bridge", cards: true, vision: true}
+      this.capabilities = {mode: opts.mode, audio: true, cards: true}
     }
     this.reconnectMs = opts.reconnectMs ?? 2000
 
-    this._turnHandler = null
     this._cardActionHandler = null
     this._callHandlers = {started: null, ended: null, text: null}
-    this._activeTurns = new Map()
     this._pendingRequests = new Map()
     this._webrtcSessions = new Map()
     this._refSeq = 0
     this._ws = null
     this._closed = false
     this._pingTimer = null
-  }
-
-  onTurn(fn) {
-    this._turnHandler = fn
-    return this
   }
 
   onCardAction(fn) {
@@ -447,8 +440,6 @@ export class Octophone {
 
       ws.addEventListener("close", () => {
         clearInterval(this._pingTimer)
-        for (const entry of this._activeTurns.values()) entry.controller.abort()
-        this._activeTurns.clear()
         for (const pending of this._pendingRequests.values()) {
           clearTimeout(pending.timer)
           pending.reject(new Error("WebSocket disconnected"))
@@ -545,64 +536,6 @@ export class Octophone {
     if (typeof msg.type === "string" && msg.type.startsWith("webrtc.")) {
       const session = this._webrtcSessions.get(msg.call_id)
       if (session) session._handleSignal(msg)
-      return
-    }
-
-    if (msg.type === "turn.create" && this._turnHandler) {
-      const controller = new AbortController()
-      const turn = {
-        turnId: msg.turn_id,
-        threadId: msg.thread_id,
-        callId: msg.call_id,
-        channel: msg.channel,
-        user: msg.user,
-        text: msg.input?.text || "",
-        frames: msg.input?.frames || [],
-        signal: controller.signal,
-        spokenText: "",
-        droppedMs: null,
-        setState: (state, label) =>
-          this._send({
-            type: "bot.state",
-            turn_id: msg.turn_id,
-            call_id: msg.call_id,
-            state,
-            label,
-          }),
-        delta: (text) =>
-          this._send({type: "reply.delta", turn_id: msg.turn_id, text}),
-        card: (card) =>
-          this._send({type: "reply.card", turn_id: msg.turn_id, ...card}),
-        done: () => {
-          this._activeTurns.delete(msg.turn_id)
-          this._send({type: "reply.done", turn_id: msg.turn_id})
-        },
-      }
-
-      this._activeTurns.set(msg.turn_id, {controller, turn})
-
-      try {
-        await this._turnHandler(turn)
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          turn.delta(`Error: ${err?.message || err}`)
-        }
-      } finally {
-        if (this._activeTurns.has(msg.turn_id)) {
-          turn.done()
-        }
-      }
-      return
-    }
-
-    if (msg.type === "turn.interrupted") {
-      const entry = this._activeTurns.get(msg.turn_id)
-      if (entry) {
-        entry.turn.spokenText = msg.spoken_text || ""
-        entry.turn.droppedMs = msg.dropped_ms ?? null
-        entry.controller.abort()
-        this._activeTurns.delete(msg.turn_id)
-      }
       return
     }
 
