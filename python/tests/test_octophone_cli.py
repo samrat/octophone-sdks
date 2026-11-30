@@ -66,7 +66,7 @@ class FakeBot:
         self.card_action_id = card_action_id
         self.sent_cards: list[dict[str, Any]] = []
         self.ended_calls: list[str] = []
-        self.ring_reasons: list[str | None] = []
+        self.ring_count = 0
         self._call_started = None
         self._call_ended = None
         self._card_action = None
@@ -93,8 +93,8 @@ class FakeBot:
     async def set_state(self, call_id: str | None, state: str, label: str | None = None) -> None:
         return None
 
-    async def ring(self, greeting: str | None = None, reason: str | None = None, kind: str = "conversation") -> dict[str, Any]:
-        self.ring_reasons.append(reason)
+    async def ring(self, greeting: str | None = None, kind: str = "conversation") -> dict[str, Any]:
+        self.ring_count += 1
         call_id = "call_123"
         if self.ring_outcome == "decline":
             asyncio.get_running_loop().call_soon(
@@ -146,20 +146,20 @@ class TestOctophoneCLI(unittest.IsolatedAsyncioTestCase):
 
         echo_args = parser.parse_args(["echo", "--ring"])
         self.assertEqual(echo_args.command, "echo")
-        self.assertEqual(echo_args.ring, "")
+        self.assertTrue(echo_args.ring)
 
-        bridge_args = parser.parse_args(["bridge", "--openai", "--ring", "Deploy ready?"])
+        bridge_args = parser.parse_args(["bridge", "--openai", "--ring"])
         self.assertEqual(bridge_args.command, "bridge")
         self.assertTrue(bridge_args.openai)
-        self.assertEqual(bridge_args.ring, "Deploy ready?")
+        self.assertTrue(bridge_args.ring)
 
         call_args = parser.parse_args(
-            ["call", "--ring", "CI Alert", "--stdin", "--rate", "24000", "--card", "Promote?", "--actions", "Approve,Rollback"]
+            ["call", "--ring", "--stdin", "--rate", "24000", "--card", "Promote?", "--actions", "Approve,Rollback"]
         )
         self.assertEqual(call_args.command, "call")
         self.assertTrue(call_args.stdin)
         self.assertEqual(call_args.rate, 24000)
-        self.assertEqual(call_args.ring, "CI Alert")
+        self.assertTrue(call_args.ring)
         self.assertEqual(call_args.card, "Promote?")
 
     def test_parse_card_actions(self) -> None:
@@ -202,12 +202,12 @@ class TestOctophoneCLI(unittest.IsolatedAsyncioTestCase):
 
     async def test_ring_declined_exits_with_code_2(self) -> None:
         parser = build_parser()
-        args = parser.parse_args(["echo", "--ring", "Test ring", "--quiet"])
+        args = parser.parse_args(["echo", "--ring", "--quiet"])
         fake_bot = FakeBot(ring_outcome="decline")
         with patch("octophone.cli.Octophone", return_value=fake_bot):
             code = await _run_command(args)
         self.assertEqual(code, EXIT_NO_ANSWER)
-        self.assertEqual(fake_bot.ring_reasons, ["Test ring"])
+        self.assertEqual(fake_bot.ring_count, 1)
 
     async def test_echo_ring_and_answer_exits_0(self) -> None:
         parser = build_parser()
@@ -223,7 +223,7 @@ class TestOctophoneCLI(unittest.IsolatedAsyncioTestCase):
     async def test_call_card_prints_action_and_hangs_up(self) -> None:
         parser = build_parser()
         args = parser.parse_args(
-            ["call", "--ring", "Promote?", "--card", "Promote v2.4?", "--actions", "Approve,Rollback", "--quiet"]
+            ["call", "--ring", "--card", "Promote v2.4?", "--actions", "Approve,Rollback", "--quiet"]
         )
         fake_bot = FakeBot(ring_outcome="answer", card_action_id="approve")
         stdout = io.StringIO()

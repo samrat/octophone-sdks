@@ -364,7 +364,7 @@ class TestOctophonePipecatEndToEnd(unittest.IsolatedAsyncioTestCase):
             await runner.add_workers(worker)
             runner_task = asyncio.create_task(runner.run())
 
-            ring_resp = await transport.ring(reason="Staging canary passed. Promote?")
+            ring_resp = await transport.ring()
             self.assertEqual(ring_resp["call_id"], call_id)
 
             await asyncio.wait_for(connected_ev.wait(), timeout=10.0)

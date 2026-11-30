@@ -263,7 +263,7 @@ class TestOctophoneLiveKitEndToEnd(unittest.IsolatedAsyncioTestCase):
             out_rate=24_000,
         )
         try:
-            ring_resp = await io.ring(reason="Deploy v2.4.1 ready for sign-off")
+            ring_resp = await io.ring()
             self.assertEqual(ring_resp["call_id"], call_id)
 
             joined_call_id = await io.wait_for_call(timeout=10.0)

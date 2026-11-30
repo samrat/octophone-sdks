@@ -36,7 +36,7 @@ async def main() -> None:
     io.attach(session)
 
     try:
-        await io.ring(reason="LiveKit agent calling")
+        await io.ring()
         await io.wait_for_call()
         await session.start(
             agent=Agent(instructions="You are a concise voice assistant. Keep replies to 1-2 short spoken sentences.")

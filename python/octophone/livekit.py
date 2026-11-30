@@ -13,7 +13,7 @@ required for local dev and zero STT/TTS in Octophone.
     session = AgentSession(llm=RealtimeModel(voice="Charon"))
     io.attach(session)
 
-    await io.ring(reason="Staging canary passed. Promote?")
+    await io.ring()
     await io.wait_for_call()
     await session.start(agent=Agent(instructions="Be concise."))
 
@@ -424,10 +424,10 @@ class OctophoneIO:
             return await self._bot.connect(timeout=timeout)
         return self._bot.bot_info or {}
 
-    async def ring(self, reason: str | None = None) -> dict[str, Any]:
+    async def ring(self) -> dict[str, Any]:
         """Ring your iPhone (CallKit) / browser and return `call.ringing` metadata."""
         await self.connect()
-        return await self._bot.ring(reason=reason, kind="conversation")
+        return await self._bot.ring(kind="conversation")
 
     async def join(self, call_id: str | None = None) -> WebRTCCallSession:
         """Join an already-started Octophone call as a Direct WebRTC peer."""

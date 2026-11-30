@@ -23,14 +23,14 @@ pip install "octophone[gemini]"
 OCTOPHONE_TOKEN=op_... uvx octophone echo --ring
 
 # Live voice call using your own API key
-OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring "Deploy ready?"
-OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring "Deploy ready?"
+OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring
+OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring
 
 # Pipe raw PCM (s16le) over stdin/stdout, or push a mid-call approval card
 say "Build passed" -o - --data-format=LEI16@16000 \
-  | OCTOPHONE_TOKEN=op_... uvx octophone call --ring "CI Alert" --stdin
+  | OCTOPHONE_TOKEN=op_... uvx octophone call --ring --stdin
 
-OCTOPHONE_TOKEN=op_... uvx octophone call --ring "Promote?" \
+OCTOPHONE_TOKEN=op_... uvx octophone call --ring \
   --card "Promote v2.4.1?" --actions "Approve,Rollback"
 ```
 
@@ -54,7 +54,7 @@ pipeline = Pipeline([
     transport.output(),  # audio -> 48 kHz Opus on iPhone
 ])
 
-await transport.ring(reason="Staging canary passed. Promote?")
+await transport.ring()
 ```
 
 ### LiveKit Agents
@@ -72,7 +72,7 @@ session = AgentSession(
 )
 io.attach(session)
 
-await io.ring(reason="Deploy v2.4.1 ready for sign-off")
+await io.ring()
 await io.wait_for_call()
 await session.start(agent=Agent(instructions="Be concise."))
 ```

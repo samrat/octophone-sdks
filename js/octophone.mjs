@@ -476,7 +476,6 @@ export class Octophone {
     this._send({
       type: "call.create",
       kind: opts.kind || "conversation",
-      reason: opts.reason || opts.greeting || null,
       greeting: opts.greeting || null,
     })
   }

@@ -51,7 +51,7 @@ async def main() -> None:
     async def on_disconnected(_t, _client):
         await worker.cancel()
 
-    await transport.ring(reason="Pipecat agent calling")
+    await transport.ring()
     runner = WorkerRunner()
     await runner.add_workers(worker)
     await runner.run()

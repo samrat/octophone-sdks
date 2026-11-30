@@ -101,11 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     ring_opts = argparse.ArgumentParser(add_help=False)
     ring_opts.add_argument(
         "--ring",
-        nargs="?",
-        const="",
-        default=None,
-        metavar="REASON",
-        help="Ring your iPhone immediately (optional lock-screen reason text).",
+        action="store_true",
+        help="Ring your iPhone immediately.",
     )
     ring_opts.add_argument(
         "--ring-timeout",
@@ -348,11 +345,6 @@ async def _run_bridge_session(
         greeting = None
     elif args.greeting is not None:
         greeting = args.greeting
-    elif args.ring:
-        greeting = (
-            f"The user just answered your call about: {args.ring}. "
-            "Greet them briefly in one short sentence and ask about it."
-        )
     else:
         greeting = "Greet the user briefly in one short sentence and ask how you can help."
 
@@ -605,7 +597,7 @@ async def _run_command(args: argparse.Namespace) -> int:
         except NotImplementedError:
             pass
 
-    ringing_mode = args.ring is not None
+    ringing_mode = bool(args.ring)
     single_call = ringing_mode or bool(args.once) or (
         args.command == "call" and (bool(args.stdin) or bool(args.stdout) or bool(args.card) or not sys.stdin.isatty())
     )
@@ -707,18 +699,14 @@ async def _run_command(args: argparse.Namespace) -> int:
         handle = bot_info.get("handle") or bot_info.get("name") or "bot"
 
         if ringing_mode:
-            reason = args.ring or None
             try:
-                ring_resp = await bot.ring(reason=reason)
+                ring_resp = await bot.ring()
             except Exception as exc:
                 _error(f"ring failed: {exc}")
                 return EXIT_ERROR
 
             outbound_call_id = ring_resp.get("call_id")
-            _log(
-                f"ringing iPhone as @{handle}" + (f' ("{reason}")' if reason else "") + "...",
-                quiet=args.quiet,
-            )
+            _log(f"ringing iPhone as @{handle}...", quiet=args.quiet)
 
             # Pre-warm WebRTC in the SFU while the phone is still ringing so
             # audio is ready the instant the user taps Answer.

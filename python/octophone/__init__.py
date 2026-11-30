@@ -225,14 +225,12 @@ class Octophone:
     async def ring(
         self,
         greeting: str | None = None,
-        reason: str | None = None,
         kind: str = "conversation",
     ) -> dict[str, Any]:
         """Ring the user's iPhone (CallKit) / browser and return `call.ringing` metadata."""
         payload: dict[str, Any] = {
             "type": "call.create",
             "kind": kind,
-            "reason": reason or greeting,
         }
         if greeting is not None:
             payload["greeting"] = greeting

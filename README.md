@@ -20,12 +20,12 @@ Test your iPhone connection or ring yourself directly from the terminal with zer
 OCTOPHONE_TOKEN=op_... uvx octophone echo --ring
 
 # 2. Live voice call using your own OpenAI or Gemini API key
-OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring "Deploy ready?"
-OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring "Deploy ready?"
+OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring
+OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring
 
 # 3. Pipe raw 16 kHz PCM into a native iPhone call (or push an approval card)
 say "Build passed" -o - --data-format=LEI16@16000 \
-  | OCTOPHONE_TOKEN=op_... uvx octophone call --ring "CI Alert" --stdin
+  | OCTOPHONE_TOKEN=op_... uvx octophone call --ring --stdin
 ```
 
 ## Python Quickstart
@@ -50,7 +50,7 @@ pipeline = Pipeline([
     transport.output(),  # raw audio -> HD Opus on iPhone
 ])
 
-await transport.ring(reason="Staging canary passed. Promote?")
+await transport.ring()
 ```
 
 See [`python/README.md`](./python/README.md) for LiveKit, Gemini Live, OpenAI Live, and low-level WebRTC/WebSocket usage.

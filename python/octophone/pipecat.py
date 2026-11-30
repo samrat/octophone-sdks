@@ -296,7 +296,7 @@ class OctophoneWebRTCTransport(BaseTransport):
 
         transport = OctophoneTransport(token=os.environ["OCTOPHONE_TOKEN"])
         pipeline = Pipeline([transport.input(), stt, llm, tts, transport.output()])
-        await transport.ring(reason="Staging canary passed. Promote?")
+        await transport.ring()
     """
 
     def __init__(
@@ -414,10 +414,10 @@ class OctophoneWebRTCTransport(BaseTransport):
             return await self._bot.connect(timeout=timeout)
         return self._bot.bot_info or {}
 
-    async def ring(self, reason: str | None = None) -> dict[str, Any]:
+    async def ring(self) -> dict[str, Any]:
         """Ring your iPhone (CallKit) / browser and return `call.ringing` metadata."""
         await self.connect()
-        return await self._bot.ring(reason=reason, kind="conversation")
+        return await self._bot.ring(kind="conversation")
 
     async def end_call(self, reason: str = "normal") -> dict[str, Any] | None:
         if not self._call_id or not self._bot.connected:

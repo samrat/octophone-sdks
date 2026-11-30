@@ -78,7 +78,6 @@ export interface SendMessageOptions {
 
 export interface RingOptions {
   kind?: "conversation" | "alert" | (string & {})
-  reason?: string | null
   greeting?: string | null
 }
 
