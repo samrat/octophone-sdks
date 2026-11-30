@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -26,11 +25,14 @@ jobs:
         run: |
           uv venv .venv
           uv pip install --python .venv -e ".[pipecat,dev]"
-          .venv/bin/pytest tests/test_octophone_client.py -v
+          .venv/bin/pytest tests/test_octophone_client.py tests/test_octophone_cli.py -v
 
   build-and-publish:
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     environment:
       name: pypi
       url: https://pypi.org/p/octophone
@@ -42,7 +44,8 @@ jobs:
       - name: Build distributions
         working-directory: python
         run: uv build
-      - name: Publish to PyPI
+      - name: Publish to PyPI (Trusted Publisher + PEP 740 attestations)
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: python/dist/
+          attestations: true
