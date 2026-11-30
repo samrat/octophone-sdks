@@ -22,7 +22,6 @@ keywords = [
     "gemini",
     "openai",
     "realtime",
-    "callkit",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

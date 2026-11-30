@@ -2,8 +2,8 @@
 Minimal drop-in Pipecat transport for Octophone.
 
 Swap out `SmallWebRTCTransport` / `DailyTransport` for `OctophoneTransport` and talk
-to your Pipecat pipeline on your iPhone (native CallKit + 48 kHz Opus WebRTC) —
-with zero changes to your pipeline, prompts, or tools, and zero STT/TTS in Octophone.
+to your Pipecat pipeline on your iPhone—
+with zero changes to your pipeline, prompts, or tools.
 
 Requires: `pip install pipecat-ai aiortc av numpy websockets`
 """
@@ -292,7 +292,7 @@ class OctophoneWebRTCTransport(BaseTransport):
     Minimal drop-in Pipecat `BaseTransport` over Octophone's Direct WebRTC SFU.
 
     Standard Pipecat surface (`input()`, `output()`, `on_client_connected`,
-    `on_client_disconnected`) plus `ring()` to wake your iPhone via CallKit:
+    `on_client_disconnected`) plus `ring()` to ring your iPhone:
 
         transport = OctophoneTransport(token=os.environ["OCTOPHONE_TOKEN"])
         pipeline = Pipeline([transport.input(), stt, llm, tts, transport.output()])
@@ -415,7 +415,7 @@ class OctophoneWebRTCTransport(BaseTransport):
         return self._bot.bot_info or {}
 
     async def ring(self) -> dict[str, Any]:
-        """Ring your iPhone (CallKit) / browser and return `call.ringing` metadata."""
+        """Ring your iPhone / browser and return `call.ringing` metadata."""
         await self.connect()
         return await self._bot.ring(kind="conversation")
 

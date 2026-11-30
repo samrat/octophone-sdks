@@ -2,7 +2,7 @@
 
 Official SDKs and examples for [**Octophone**](https://octophone.dev) — an app for your voice agent.
 
-Connect your Pipecat, LiveKit, OpenAI Realtime, Gemini Live, or custom voice agents straight to your phone — native lock-screen ringing and 48 kHz WebRTC audio, without shipping a mobile app or buying phone numbers. Pure audio-in / audio-out relay with zero STT/TTS markup.
+Connect your Pipecat, LiveKit, OpenAI Realtime, Gemini Live, or custom voice agents straight to your phone — native lock-screen ringing and 48 kHz WebRTC audio, without shipping a mobile app or buying phone numbers. Pure audio-in / audio-out relay.
 
 ## Packages
 

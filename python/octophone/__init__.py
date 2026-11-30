@@ -2,9 +2,9 @@
 Octophone Python SDK (async outbound WebSocket over `/bot/v1` + Direct WebRTC).
 
 Supports:
-  * Direct WebRTC audio-in / audio-out peers (`mode="realtime"`) — zero STT/TTS
-    in Octophone; connect Pipecat, LiveKit, OpenAI Live, or Gemini Live
-    straight to your iPhone (CallKit) or browser.
+  * Direct WebRTC audio-in / audio-out peers (`mode="realtime"`);
+    connect Pipecat, LiveKit, OpenAI Live, or Gemini Live
+    straight to your iPhone or browser.
   * Mid-call sideband approval cards and unified call transcripts.
 
 Requires:
@@ -227,7 +227,7 @@ class Octophone:
         greeting: str | None = None,
         kind: str = "conversation",
     ) -> dict[str, Any]:
-        """Ring the user's iPhone (CallKit) / browser and return `call.ringing` metadata."""
+        """Ring the user's iPhone / browser and return `call.ringing` metadata."""
         payload: dict[str, Any] = {
             "type": "call.create",
             "kind": kind,

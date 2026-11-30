@@ -2,8 +2,8 @@
 Minimal drop-in LiveKit Agents audio/video I/O adapter for Octophone.
 
 Attach `OctophoneIO` to any LiveKit `AgentSession` and talk to your agent straight
-from your iPhone (native CallKit + 48 kHz Opus WebRTC) — with zero LiveKit server
-required for local dev and zero STT/TTS in Octophone.
+from your iPhone (48 kHz Opus WebRTC) — with zero LiveKit server
+required for local dev.
 
     from livekit.agents import Agent, AgentSession
     from livekit.plugins.google.realtime import RealtimeModel
@@ -288,7 +288,7 @@ class OctophoneAudioOutput(lk_io.AudioOutput):
 class OctophoneIO:
     """
     Minimal drop-in audio/video I/O adapter connecting a LiveKit `AgentSession`
-    straight to your iPhone (CallKit) or browser over Octophone's Direct WebRTC SFU.
+    straight to your iPhone or browser over Octophone's Direct WebRTC SFU.
     """
 
     def __init__(
@@ -425,7 +425,7 @@ class OctophoneIO:
         return self._bot.bot_info or {}
 
     async def ring(self) -> dict[str, Any]:
-        """Ring your iPhone (CallKit) / browser and return `call.ringing` metadata."""
+        """Ring your iPhone / browser and return `call.ringing` metadata."""
         await self.connect()
         return await self._bot.ring(kind="conversation")
 
