@@ -5,6 +5,8 @@ Subcommands:
   * `octophone echo`   — Loop back HD WebRTC audio (zero LLM keys needed).
   * `octophone bridge` — 1-line live voice call using your own OpenAI or Gemini key.
   * `octophone call`   — Pipe raw PCM over stdin/stdout or push mid-call approval cards.
+  * `octophone mcp`    — Stdio MCP server for Claude Code / Antigravity / Cursor with
+                         live WebRTC calls, mid-call context injection, and transcript extraction.
 
 All status logs go to stderr so stdout stays strictly clean for PCM audio or card results.
 """
@@ -234,6 +236,75 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Print card tap result as JSON instead of plain action_id.",
+    )
+
+    # 4. mcp
+    p_mcp = sub.add_parser(
+        "mcp",
+        parents=[common],
+        help="Run a stdio MCP server for live WebRTC calls, context injection, and transcript extraction.",
+        description=(
+            "Start an Octophone stdio MCP server (JSON-RPC 2.0) for Claude Code, Antigravity, "
+            "Cursor, or Codex. Handles 48 kHz Direct WebRTC audio via OpenAI Live or Gemini Live "
+            "and exposes tools to start calls, inject context mid-call, and extract transcripts/notes."
+        ),
+    )
+    mcp_provider_group = p_mcp.add_mutually_exclusive_group()
+    mcp_provider_group.add_argument(
+        "--openai",
+        action="store_true",
+        help="Use OpenAI Live (requires OPENAI_API_KEY).",
+    )
+    mcp_provider_group.add_argument(
+        "--gemini",
+        action="store_true",
+        help='Use Gemini Live (requires GOOGLE_API_KEY/GEMINI_API_KEY and octophone[gemini]).',
+    )
+    p_mcp.add_argument("--model", default=None, help="Override the realtime voice model name.")
+    p_mcp.add_argument("--voice", default=None, help="Override the voice name.")
+    p_mcp.add_argument("--bot-name", default=None, help="Spoken assistant identity on calls.")
+    p_mcp.add_argument(
+        "--video",
+        action="store_true",
+        help="Forward iPhone camera frames (~1 fps) when using --gemini.",
+    )
+    p_mcp.add_argument(
+        "--http",
+        action="store_true",
+        help="Run as a shared Streamable HTTP MCP server (POST /mcp) supporting multiple clients and bot tokens.",
+    )
+    p_mcp.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind host for --http mode (default: 127.0.0.1).",
+    )
+    p_mcp.add_argument(
+        "--port",
+        type=int,
+        default=41415,
+        help="Bind port for --http mode (default: 41415).",
+    )
+    p_mcp.add_argument(
+        "--bot",
+        action="append",
+        default=[],
+        metavar="NAME=TOKEN",
+        help="Pre-register a named bot token for --http mode (repeatable, e.g. --bot claude=op_bot_...).",
+    )
+    p_mcp.add_argument(
+        "--standalone",
+        action="store_true",
+        help="Run directly in-process over stdio without auto-spawning or sharing a background daemon.",
+    )
+    p_mcp.add_argument(
+        "--state-dir",
+        default=None,
+        help="Directory for shared daemon discovery files (default: ~/.octophone or OCTOPHONE_STATE_DIR).",
+    )
+    p_mcp.add_argument(
+        "--state-file",
+        default=None,
+        help="Write bound host/port JSON to this path when running in --http mode.",
     )
 
     return parser
@@ -547,6 +618,71 @@ async def _run_call_session(
 
 
 async def _run_command(args: argparse.Namespace) -> int:
+    if args.command == "mcp":
+        from pathlib import Path
+
+        from octophone.mcp import (
+            MCPTokenRouter,
+            OctophoneMCPHTTPServer,
+            OctophoneMCPServer,
+            StdioHTTPProxy,
+            parse_bot_specs,
+        )
+
+        mcp_provider = "openai" if args.openai else ("gemini" if args.gemini else None)
+        if args.http:
+            try:
+                named_bots = parse_bot_specs(args.bot)
+            except ValueError as exc:
+                _error(str(exc))
+                return EXIT_ERROR
+            router = MCPTokenRouter(
+                default_token=args.token,
+                named_bots=named_bots,
+                url=args.url,
+                provider=mcp_provider,
+                model=args.model,
+                voice=args.voice,
+                bot_name=args.bot_name,
+                video=bool(args.video),
+                quiet=bool(args.quiet),
+            )
+            state_file = Path(args.state_file).expanduser() if args.state_file else None
+            http_server = OctophoneMCPHTTPServer(
+                router,
+                host=args.host,
+                port=args.port,
+                state_file=state_file,
+            )
+            return await http_server.serve_forever()
+
+        if args.standalone:
+            server = OctophoneMCPServer(
+                token=args.token,
+                url=args.url,
+                provider=mcp_provider,
+                model=args.model,
+                voice=args.voice,
+                bot_name=args.bot_name,
+                video=bool(args.video),
+                quiet=bool(args.quiet),
+            )
+            return await server.serve_stdio()
+
+        state_dir = Path(args.state_dir).expanduser() if args.state_dir else None
+        proxy = StdioHTTPProxy(
+            token=args.token,
+            url=args.url,
+            provider=mcp_provider,
+            model=args.model,
+            voice=args.voice,
+            bot_name=args.bot_name,
+            video=bool(args.video),
+            quiet=bool(args.quiet),
+            state_dir=state_dir,
+        )
+        return await proxy.serve_stdio()
+
     provider: str | None = None
     if args.command == "bridge":
         try:
@@ -576,9 +712,9 @@ async def _run_command(args: argparse.Namespace) -> int:
         _error(str(exc))
         return EXIT_ERROR
 
-    if bot.token.startswith("op_line_"):
+    if bot.token.startswith(("op_line_", "op_pair_")):
         _error(
-            "OCTOPHONE_TOKEN looks like a phone line token (op_line_...). "
+            "OCTOPHONE_TOKEN looks like a phone pairing key (op_pair_... / op_line_...). "
             "Use a bot contact token (op_bot_...) instead."
         )
         return EXIT_ERROR

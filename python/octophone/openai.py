@@ -48,6 +48,35 @@ ASSISTANT_IDLE_SECONDS = 0.6
 USER_IDLE_SECONDS = 0.8
 
 ToolCallHandler = Callable[[Any, Any], Awaitable[dict[str, Any] | None]]
+SessionReadyHandler = Callable[[Any], Awaitable[None] | None]
+TranscriptHandler = Callable[[str, str], Awaitable[None] | None]
+
+
+async def _maybe_await(value: Any) -> None:
+    if asyncio.iscoroutine(value) or isinstance(value, asyncio.Future):
+        await value
+
+
+async def inject_openai_context(
+    ws: Any,
+    text: str,
+    *,
+    speak_now: bool = True,
+) -> None:
+    """Inject live text context into an active OpenAI Live session."""
+    cleaned = text.strip()
+    if not cleaned:
+        return
+    if not speak_now:
+        cleaned = f"[Background context — do not interrupt unless relevant] {cleaned}"
+    await _ws_send_json(
+        ws,
+        {
+            "type": "session.commentary.append",
+            "delegation_id": None,
+            "content": cleaned,
+        },
+    )
 
 
 def build_session_start(
@@ -125,6 +154,8 @@ async def pump_openai_to_octophone(
     greeting: str | None = None,
     mirror_transcripts: bool = True,
     on_tool_call: ToolCallHandler | None = None,
+    on_session_ready: SessionReadyHandler | None = None,
+    on_transcript: TranscriptHandler | None = None,
     assistant_idle_s: float = ASSISTANT_IDLE_SECONDS,
     user_idle_s: float = USER_IDLE_SECONDS,
 ) -> None:
@@ -139,7 +170,14 @@ async def pump_openai_to_octophone(
     async def flush_user_transcript() -> None:
         text = "".join(user_transcript_parts).strip()
         user_transcript_parts.clear()
-        if not mirror_transcripts or not text:
+        if not text:
+            return
+        if on_transcript is not None:
+            try:
+                await _maybe_await(on_transcript("user", text))
+            except Exception:
+                pass
+        if not mirror_transcripts:
             return
         try:
             await bot.send_transcript(call_id, text, role="user", final=True)
@@ -149,7 +187,14 @@ async def pump_openai_to_octophone(
     async def flush_bot_transcript() -> None:
         text = "".join(bot_transcript_parts).strip()
         bot_transcript_parts.clear()
-        if not mirror_transcripts or not text:
+        if not text:
+            return
+        if on_transcript is not None:
+            try:
+                await _maybe_await(on_transcript("bot", text))
+            except Exception:
+                pass
+        if not mirror_transcripts:
             return
         try:
             await bot.send_transcript(call_id, text, role="bot", final=True)
@@ -191,6 +236,8 @@ async def pump_openai_to_octophone(
             kind = msg.get("type") or ""
 
             if kind == "session.started":
+                if on_session_ready is not None:
+                    await _maybe_await(on_session_ready(ws))
                 if greeting and not greeting_sent:
                     greeting_sent = True
                     await _ws_send_json(
@@ -297,6 +344,8 @@ async def _run_bridge(
     greeting: str | None,
     mirror_transcripts: bool,
     on_tool_call: ToolCallHandler | None,
+    on_session_ready: SessionReadyHandler | None = None,
+    on_transcript: TranscriptHandler | None = None,
     assistant_idle_s: float,
     user_idle_s: float,
 ) -> None:
@@ -340,6 +389,8 @@ async def _run_bridge(
                     greeting=greeting,
                     mirror_transcripts=mirror_transcripts,
                     on_tool_call=on_tool_call,
+                    on_session_ready=on_session_ready,
+                    on_transcript=on_transcript,
                     assistant_idle_s=assistant_idle_s,
                     user_idle_s=user_idle_s,
                 )
@@ -377,6 +428,8 @@ async def bridge_openai_live(
     greeting: str | None = "Greet the user briefly in one short sentence and ask how you can help.",
     mirror_transcripts: bool = True,
     on_tool_call: ToolCallHandler | None = None,
+    on_session_ready: SessionReadyHandler | None = None,
+    on_transcript: TranscriptHandler | None = None,
     url: str | None = None,
     assistant_idle_s: float = ASSISTANT_IDLE_SECONDS,
     user_idle_s: float = USER_IDLE_SECONDS,
@@ -413,6 +466,8 @@ async def bridge_openai_live(
                 greeting=greeting,
                 mirror_transcripts=mirror_transcripts,
                 on_tool_call=on_tool_call,
+                on_session_ready=on_session_ready,
+                on_transcript=on_transcript,
                 assistant_idle_s=assistant_idle_s,
                 user_idle_s=user_idle_s,
             )
@@ -433,6 +488,8 @@ async def bridge_openai_live(
                     greeting=greeting,
                     mirror_transcripts=mirror_transcripts,
                     on_tool_call=on_tool_call,
+                    on_session_ready=on_session_ready,
+                    on_transcript=on_transcript,
                     assistant_idle_s=assistant_idle_s,
                     user_idle_s=user_idle_s,
                 )
@@ -454,6 +511,7 @@ __all__ = [
     "bridge_openai_live",
     "bridge_openai_realtime",
     "build_session_start",
+    "inject_openai_context",
     "pump_audio_to_openai",
     "pump_openai_to_octophone",
 ]

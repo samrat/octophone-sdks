@@ -34,6 +34,45 @@ OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini 
 
 > **Runs locally — your AI keys never touch Octophone.** `octophone bridge` opens two independent connections from your machine: `OCTOPHONE_TOKEN` connects to Octophone for WebRTC signaling, while `GEMINI_API_KEY` / `OPENAI_API_KEY` connects directly to Google or OpenAI ([`gemini.py`](https://github.com/samrat/octophone-sdks/blob/main/python/octophone/gemini.py) · [`openai.py`](https://github.com/samrat/octophone-sdks/blob/main/python/octophone/openai.py)). Published to PyPI from GitHub Actions via Trusted Publishing (PEP 740 attestations).
 
+## MCP Server (Claude Code / Antigravity / Cursor)
+
+Let your coding agent ring your phone, **inject fresh codebase context mid-call**, and **extract live transcripts, notes, decisions, and card taps** over 48 kHz Direct WebRTC:
+
+```sh
+# OpenAI Live (zero extra deps)
+claude mcp add octophone \
+  -e OCTOPHONE_TOKEN="op_bot_..." \
+  -e OPENAI_API_KEY="sk-..." \
+  -- uvx octophone mcp --openai
+
+# Gemini Live
+claude mcp add octophone \
+  -e OCTOPHONE_TOKEN="op_bot_..." \
+  -e GEMINI_API_KEY="..." \
+  -- uvx --from "octophone[gemini]" octophone mcp --gemini
+```
+
+For **Antigravity** (`~/.gemini/config/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "octophone": {
+      "command": "uvx",
+      "args": ["--from", "octophone[gemini]", "octophone", "mcp", "--gemini"],
+      "env": {
+        "OCTOPHONE_TOKEN": "op_bot_...",
+        "GEMINI_API_KEY": "..."
+      }
+    }
+  }
+}
+```
+
+Exposed MCP tools (outbound-only — connects to `/bot/v1` while calls are active and disconnects automatically when idle): `start_call`, `inject_context`, `get_call`, `wait_for_call_event`, `send_card`, `end_call`, `list_calls`, `send_message`.
+
+> **Multi-window / multi-host safe out of the box:** `octophone mcp` uses standard stdio with your MCP host (no port configuration needed), and transparently auto-spawns one shared local daemon on an ephemeral `127.0.0.1` port (`~/.octophone/mcp-daemon.json`). Multiple Antigravity, Claude Code, and Cursor windows sharing the same `OCTOPHONE_TOKEN` share one `/bot/v1` WebSocket with zero `4001` conflicts and can inject/extract context from the same live call; different tokens stay isolated. Pass `--standalone` to run strictly in-process, or `--http --port 41415` to expose a fixed Streamable HTTP endpoint (`GET /health`).
+
 ## Quickstart
 
 ### Pipecat

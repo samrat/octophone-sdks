@@ -10,9 +10,14 @@ Requires: `pip install pipecat-ai aiortc av numpy websockets`
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import contextvars
+import inspect
 import logging
-from typing import Any
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
 
 import av
 import numpy as np
@@ -61,6 +66,30 @@ class OctophoneParams(TransportParams):
     video_in_fps: float = 1.0
     mirror_transcripts: bool = True
     connect_timeout: float = 15.0
+
+
+@dataclass
+class OctophoneRunnerArguments:
+    """Runner arguments passed to `async def bot(runner_args)` by `octophone.pipecat.main()`."""
+
+    bot: Octophone
+    call_id: str
+    event: dict[str, Any] = field(default_factory=dict)
+    handle_sigint: bool = False
+    body: dict[str, Any] = field(default_factory=dict)
+    cli_args: argparse.Namespace | None = None
+    _transports: list[OctophoneWebRTCTransport] = field(
+        default_factory=list, repr=False, compare=False
+    )
+
+    def _register_transport(self, transport: OctophoneWebRTCTransport) -> None:
+        if transport not in self._transports:
+            self._transports.append(transport)
+
+
+_current_runner_args: contextvars.ContextVar[OctophoneRunnerArguments | None] = (
+    contextvars.ContextVar("octophone_pipecat_runner_args", default=None)
+)
 
 
 class OctophoneInputTransport(BaseInputTransport):
@@ -301,7 +330,7 @@ class OctophoneWebRTCTransport(BaseTransport):
 
     def __init__(
         self,
-        token: str | None = None,
+        token: str | OctophoneRunnerArguments | None = None,
         *,
         url: str | None = None,
         bot: Octophone | None = None,
@@ -315,6 +344,17 @@ class OctophoneWebRTCTransport(BaseTransport):
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
+
+        runner_args: OctophoneRunnerArguments | None = None
+        if isinstance(token, OctophoneRunnerArguments):
+            runner_args = token
+            token = None
+        elif token is None and bot is None and call_id is None:
+            runner_args = _current_runner_args.get()
+
+        if runner_args is not None:
+            bot = runner_args.bot
+            call_id = runner_args.call_id
 
         if params is None:
             resolved_params = OctophoneParams(
@@ -358,8 +398,12 @@ class OctophoneWebRTCTransport(BaseTransport):
         self._audio_track = PCMOutputAudioTrack()
         self._started = False
         self._torn_down = False
+        self._disconnected_emitted = False
         self._join_lock = asyncio.Lock()
         self._bg_tasks: set[asyncio.Task[Any]] = set()
+
+        if runner_args is not None:
+            runner_args._register_transport(self)
 
         if bot is not None:
             self._bot = bot
@@ -456,6 +500,7 @@ class OctophoneWebRTCTransport(BaseTransport):
                 self._session = None
 
             self._call_id = call_id
+            self._disconnected_emitted = False
             self._audio_track = PCMOutputAudioTrack()
 
             session = WebRTCCallSession(
@@ -483,14 +528,18 @@ class OctophoneWebRTCTransport(BaseTransport):
         if session is not None:
             await session.leave(notify_server=False, reason=event.get("reason", "ended"))
 
-        await self._call_event_handler("on_client_disconnected", event)
+        await self._emit_disconnected(event)
 
     async def _on_session_closed(self, call_id: str, reason: str) -> None:
         if self._session is not None and self._session.call_id == call_id:
             self._session = None
-            await self._call_event_handler(
-                "on_client_disconnected", {"call_id": call_id, "reason": reason}
-            )
+            await self._emit_disconnected({"call_id": call_id, "reason": reason})
+
+    async def _emit_disconnected(self, event: dict[str, Any]) -> None:
+        if self._disconnected_emitted:
+            return
+        self._disconnected_emitted = True
+        await self._call_event_handler("on_client_disconnected", event)
 
     async def _send_transcript(self, text: str, *, role: str) -> None:
         if self._call_id and self._bot.connected:
@@ -534,10 +583,224 @@ class OctophoneWebRTCTransport(BaseTransport):
 
 OctophoneTransport = OctophoneWebRTCTransport
 
+BotFn = Callable[..., Awaitable[None]]
+
+
+def _discover_bot_fn() -> BotFn:
+    """Discover an async `bot(runner_args)` entrypoint from `__main__` (like `pipecat.runner.run.main`)."""
+    main_mod = sys.modules.get("__main__")
+    if main_mod is not None and callable(getattr(main_mod, "bot", None)):
+        return getattr(main_mod, "bot")
+
+    try:
+        import bot as bot_mod  # type: ignore[import-not-found]
+
+        if callable(getattr(bot_mod, "bot", None)):
+            return getattr(bot_mod, "bot")
+    except ImportError:
+        pass
+
+    raise RuntimeError(
+        "Could not find a `bot` function. Define `async def bot(runner_args): ...` "
+        "in your script or pass it explicitly to `octophone.pipecat.main(bot)`."
+    )
+
+
+def _accepts_runner_args(fn: Callable[..., Any]) -> bool:
+    sig = inspect.signature(fn)
+    for param in sig.parameters.values():
+        if param.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.VAR_POSITIONAL,
+        ):
+            return True
+    return False
+
+
+async def run(
+    bot_fn: BotFn | None = None,
+    *,
+    token: str | None = None,
+    url: str | None = None,
+    ring: bool = False,
+    video: bool = False,
+    cli_args: argparse.Namespace | None = None,
+) -> None:
+    """Connect to Octophone and invoke `bot(runner_args)` for each call.
+
+    Mirrors `pipecat.runner.run.main()`:
+      * By default, stays online and runs a fresh `bot(runner_args)` per inbound call
+        when you tap **Call** in the Octophone app.
+      * With `ring=True`, rings your phone immediately and exits cleanly once that call ends.
+    """
+    target_bot = bot_fn or _discover_bot_fn()
+    caps = {"mode": "realtime", "audio": True, "video": bool(video), "cards": True}
+    client = Octophone(token, url=url, capabilities=caps)
+
+    active_calls: dict[str, OctophoneRunnerArguments] = {}
+    active_tasks: dict[str, asyncio.Task[Any]] = {}
+    ended_call_ids: set[str] = set()
+    ring_call_id: str | None = None
+    ring_done = asyncio.Event()
+
+    def _maybe_finish_ring(call_id: str) -> None:
+        if ring and ring_call_id and call_id == ring_call_id and call_id not in active_tasks:
+            ring_done.set()
+
+    @client.on_connected
+    def _on_connected(info: dict[str, Any]) -> None:
+        name = info.get("name") or "Bot"
+        handle = info.get("handle") or ""
+        handle_part = f" (@{handle})" if handle else ""
+        if ring:
+            print(f'Connected "{name}"{handle_part} — ringing your phone…', flush=True)
+        else:
+            print(
+                f'Connected "{name}"{handle_part} — tap Call in Octophone to talk.',
+                flush=True,
+            )
+
+    async def _run_call(call_id: str, event: dict[str, Any]) -> None:
+        runner_args = OctophoneRunnerArguments(
+            bot=client,
+            call_id=call_id,
+            event=event,
+            handle_sigint=False,
+            cli_args=cli_args,
+        )
+        active_calls[call_id] = runner_args
+        ctx_token = _current_runner_args.set(runner_args)
+        try:
+            if _accepts_runner_args(target_bot):
+                await target_bot(runner_args)
+            else:
+                await target_bot()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("[octophone pipecat] bot() failed for call %s", call_id)
+        finally:
+            _current_runner_args.reset(ctx_token)
+            for transport in list(runner_args._transports):
+                try:
+                    await transport._teardown_call()
+                except Exception:
+                    logger.debug("[octophone pipecat] teardown error for call %s", call_id)
+            active_calls.pop(call_id, None)
+            active_tasks.pop(call_id, None)
+            _maybe_finish_ring(call_id)
+
+    @client.on_call_started
+    async def _on_call_started(event: dict[str, Any]) -> None:
+        call_id = event.get("call_id")
+        if not call_id or call_id in active_tasks:
+            return
+        active_tasks[call_id] = asyncio.create_task(_run_call(call_id, event))
+
+    @client.on_call_ended
+    async def _on_call_ended(event: dict[str, Any]) -> None:
+        call_id = event.get("call_id")
+        if not call_id:
+            return
+        ended_call_ids.add(call_id)
+        runner_args = active_calls.get(call_id)
+        if runner_args is not None:
+            for transport in list(runner_args._transports):
+                await transport.dispatch_call_ended(event)
+        else:
+            _maybe_finish_ring(call_id)
+
+    try:
+        if ring:
+            await client.connect()
+            ring_resp = await client.ring(kind="conversation")
+            ring_call_id = ring_resp.get("call_id")
+            if ring_call_id and ring_call_id in ended_call_ids and ring_call_id not in active_tasks:
+                ring_done.set()
+
+            waiters: list[asyncio.Task[Any]] = [asyncio.create_task(ring_done.wait())]
+            if client._run_task is not None:
+                waiters.append(client._run_task)
+            done, pending = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                if task is not client._run_task:
+                    task.cancel()
+            for task in done:
+                if task is client._run_task and not task.cancelled():
+                    task.result()
+        else:
+            await client.run()
+    finally:
+        for task in list(active_tasks.values()):
+            if not task.done():
+                task.cancel()
+        if active_tasks:
+            await asyncio.gather(*active_tasks.values(), return_exceptions=True)
+        await client.close()
+
+
+def main(
+    bot_fn: BotFn | None = None,
+    *,
+    parser: argparse.ArgumentParser | None = None,
+    argv: list[str] | None = None,
+) -> None:
+    """Drop-in replacement for `pipecat.runner.run.main()` backed by Octophone.
+
+    Usage:
+        if __name__ == "__main__":
+            from octophone.pipecat import main
+
+            main()
+    """
+    arg_parser = parser or argparse.ArgumentParser(
+        description="Run a Pipecat voice bot on Octophone."
+    )
+    arg_parser.add_argument(
+        "--ring",
+        action="store_true",
+        help="Ring your phone immediately and exit when the call ends.",
+    )
+    arg_parser.add_argument(
+        "--token",
+        default=None,
+        help="Octophone bot token (defaults to OCTOPHONE_TOKEN).",
+    )
+    arg_parser.add_argument(
+        "--url",
+        default=None,
+        help="Octophone gateway URL (defaults to OCTOPHONE_URL).",
+    )
+    arg_parser.add_argument(
+        "--video",
+        action="store_true",
+        help="Advertise inbound video capability.",
+    )
+    args = arg_parser.parse_args(argv)
+
+    try:
+        asyncio.run(
+            run(
+                bot_fn,
+                token=args.token,
+                url=args.url,
+                ring=args.ring,
+                video=args.video,
+                cli_args=args,
+            )
+        )
+    except KeyboardInterrupt:
+        pass
+
+
 __all__ = [
     "OctophoneInputTransport",
     "OctophoneOutputTransport",
     "OctophoneParams",
+    "OctophoneRunnerArguments",
     "OctophoneTransport",
     "OctophoneWebRTCTransport",
+    "main",
+    "run",
 ]

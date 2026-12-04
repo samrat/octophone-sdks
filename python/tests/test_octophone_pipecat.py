@@ -41,8 +41,10 @@ from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
 from octophone.pipecat import (  # noqa: E402
     OctophoneParams,
+    OctophoneRunnerArguments,
     OctophoneTransport,
     OctophoneWebRTCTransport,
+    run as run_pipecat_bot,
 )
 from octophone.webrtc import PCMOutputAudioTrack  # noqa: E402
 
@@ -413,6 +415,251 @@ class TestOctophonePipecatEndToEnd(unittest.IsolatedAsyncioTestCase):
                 server_mic.stop()
             if server_pc is not None:
                 await server_pc.close()
+            server.close()
+            await server.wait_closed()
+
+
+class TestOctophonePipecatRunner(unittest.IsolatedAsyncioTestCase):
+    async def _start_mock_server(self, *, auto_calls: list[str] | None = None, ring_call_id: str | None = None):
+        server_pcs: dict[str, RTCPeerConnection] = {}
+        ws_holder: dict[str, Any] = {}
+        connected = asyncio.Event()
+        joined_events: dict[str, asyncio.Event] = {}
+
+        async def handler(ws: Any) -> None:
+            ws_holder["ws"] = ws
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "hello",
+                        "protocol": "octophone/v1",
+                        "heartbeat_ms": 30_000,
+                        "bot": {
+                            "id": "bot_1",
+                            "name": "Runner Bot",
+                            "handle": "runner",
+                            "mode": "realtime",
+                        },
+                    }
+                )
+            )
+            connected.set()
+
+            if auto_calls:
+                for cid in auto_calls:
+                    joined_events[cid] = asyncio.Event()
+
+            async for raw in ws:
+                msg = json.loads(raw)
+                kind = msg.get("type")
+                cid = msg.get("call_id")
+
+                if kind == "call.create" and ring_call_id:
+                    joined_events.setdefault(ring_call_id, asyncio.Event())
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "call.ringing",
+                                "call_id": ring_call_id,
+                                "mode": "realtime",
+                                "ref": msg.get("ref"),
+                            }
+                        )
+                    )
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "call.started",
+                                "call_id": ring_call_id,
+                                "mode": "realtime",
+                                "direction": "outbound",
+                            }
+                        )
+                    )
+
+                elif kind == "webrtc.join" and cid:
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "webrtc.joined",
+                                "call_id": cid,
+                                "participant_id": f"part_{cid}",
+                                "ice_servers": [],
+                                "participants": [],
+                                "ref": msg.get("ref"),
+                            }
+                        )
+                    )
+
+                elif kind == "webrtc.publish" and cid:
+                    pc = RTCPeerConnection()
+                    server_pcs[cid] = pc
+                    await pc.setRemoteDescription(
+                        RTCSessionDescription(sdp=msg["sdp"], type="offer")
+                    )
+                    answer = await pc.createAnswer()
+                    await pc.setLocalDescription(answer)
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "webrtc.published",
+                                "call_id": cid,
+                                "sdp": pc.localDescription.sdp,
+                                "ref": msg.get("ref"),
+                            }
+                        )
+                    )
+
+                elif kind == "webrtc.connected" and cid:
+                    joined_events.setdefault(cid, asyncio.Event()).set()
+
+                elif kind == "webrtc.leave" and cid:
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "webrtc.left",
+                                "call_id": cid,
+                                "ref": msg.get("ref"),
+                            }
+                        )
+                    )
+
+        server = await websockets.serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        return server, port, ws_holder, connected, joined_events, server_pcs
+
+    async def test_runner_accepts_multiple_inbound_calls_with_zero_arg_transport(self) -> None:
+        server, port, ws_holder, connected, _joined, server_pcs = await self._start_mock_server(
+            auto_calls=["call_in_1", "call_in_2"]
+        )
+        seen_calls: list[str] = []
+        disconnected_counts: dict[str, int] = {}
+        call_connected_events = {
+            "call_in_1": asyncio.Event(),
+            "call_in_2": asyncio.Event(),
+        }
+        call_finished_events = {
+            "call_in_1": asyncio.Event(),
+            "call_in_2": asyncio.Event(),
+        }
+
+        async def bot(runner_args: OctophoneRunnerArguments) -> None:
+            # Zero-arg OctophoneTransport() auto-binds to runner_args via ContextVar
+            transport = OctophoneTransport()
+            seen_calls.append(runner_args.call_id)
+            self.assertEqual(transport.call_id, runner_args.call_id)
+
+            pipeline = Pipeline([transport.input(), EchoProcessor(), transport.output()])
+            worker = PipelineWorker(
+                pipeline,
+                params=PipelineParams(audio_in_sample_rate=16_000, audio_out_sample_rate=16_000),
+            )
+
+            @transport.event_handler("on_client_connected")
+            async def _on_connected(_t: Any, _client: Any) -> None:
+                call_connected_events[runner_args.call_id].set()
+
+            @transport.event_handler("on_client_disconnected")
+            async def _on_disconnected(_t: Any, _client: Any) -> None:
+                disconnected_counts[runner_args.call_id] = (
+                    disconnected_counts.get(runner_args.call_id, 0) + 1
+                )
+                await worker.cancel()
+
+            runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
+            await runner.add_workers(worker)
+            await runner.run()
+            call_finished_events[runner_args.call_id].set()
+
+        runner_task = asyncio.create_task(
+            run_pipecat_bot(
+                bot,
+                token="op_bot_runner_test",
+                url=f"ws://127.0.0.1:{port}/bot/v1",
+            )
+        )
+        try:
+            await asyncio.wait_for(connected.wait(), timeout=5.0)
+            ws = ws_holder["ws"]
+
+            for cid in ("call_in_1", "call_in_2"):
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "call.started",
+                            "call_id": cid,
+                            "mode": "realtime",
+                            "direction": "inbound",
+                        }
+                    )
+                )
+                await asyncio.wait_for(call_connected_events[cid].wait(), timeout=10.0)
+                await ws.send(
+                    json.dumps({"type": "call.ended", "call_id": cid, "reason": "hangup"})
+                )
+                await asyncio.wait_for(call_finished_events[cid].wait(), timeout=10.0)
+
+            self.assertEqual(seen_calls, ["call_in_1", "call_in_2"])
+            self.assertEqual(disconnected_counts, {"call_in_1": 1, "call_in_2": 1})
+        finally:
+            runner_task.cancel()
+            try:
+                await asyncio.wait_for(runner_task, timeout=5.0)
+            except (asyncio.CancelledError, Exception):
+                pass
+            for pc in server_pcs.values():
+                await pc.close()
+            server.close()
+            await server.wait_closed()
+
+    async def test_runner_ring_exits_after_call_ends(self) -> None:
+        cid = "call_ring_1"
+        server, port, ws_holder, connected, _joined, server_pcs = await self._start_mock_server(
+            ring_call_id=cid
+        )
+        call_connected = asyncio.Event()
+
+        async def bot(runner_args: OctophoneRunnerArguments) -> None:
+            # Explicit runner_args form also works
+            transport = OctophoneTransport(runner_args)
+            pipeline = Pipeline([transport.input(), EchoProcessor(), transport.output()])
+            worker = PipelineWorker(
+                pipeline,
+                params=PipelineParams(audio_in_sample_rate=16_000, audio_out_sample_rate=16_000),
+            )
+
+            @transport.event_handler("on_client_connected")
+            async def _on_connected(_t: Any, _client: Any) -> None:
+                call_connected.set()
+
+            @transport.event_handler("on_client_disconnected")
+            async def _on_disconnected(_t: Any, _client: Any) -> None:
+                await worker.cancel()
+
+            runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
+            await runner.add_workers(worker)
+            await runner.run()
+
+        runner_task = asyncio.create_task(
+            run_pipecat_bot(
+                bot,
+                token="op_bot_runner_ring",
+                url=f"ws://127.0.0.1:{port}/bot/v1",
+                ring=True,
+            )
+        )
+        try:
+            await asyncio.wait_for(connected.wait(), timeout=5.0)
+            await asyncio.wait_for(call_connected.wait(), timeout=10.0)
+            await ws_holder["ws"].send(
+                json.dumps({"type": "call.ended", "call_id": cid, "reason": "hangup"})
+            )
+            await asyncio.wait_for(runner_task, timeout=10.0)
+        finally:
+            if not runner_task.done():
+                runner_task.cancel()
+            for pc in server_pcs.values():
+                await pc.close()
             server.close()
             await server.wait_closed()
 

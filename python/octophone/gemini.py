@@ -39,6 +39,32 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 ToolCallHandler = Callable[[Any, Any], Awaitable[dict[str, Any] | None]]
+SessionReadyHandler = Callable[[Any], Awaitable[None] | None]
+TranscriptHandler = Callable[[str, str], Awaitable[None] | None]
+
+
+async def _maybe_await(value: Any) -> None:
+    if asyncio.iscoroutine(value) or isinstance(value, asyncio.Future):
+        await value
+
+
+async def inject_gemini_context(
+    live: Any,
+    text: str,
+    *,
+    speak_now: bool = True,
+) -> None:
+    """Inject live text context into an active Gemini Live session."""
+    cleaned = text.strip()
+    if not cleaned:
+        return
+    if not speak_now and hasattr(live, "send_client_content"):
+        await live.send_client_content(
+            turns=types.Content(role="user", parts=[types.Part(text=cleaned)]),
+            turn_complete=False,
+        )
+        return
+    await live.send_realtime_input(text=cleaned)
 
 
 def build_live_config(
@@ -131,6 +157,7 @@ async def pump_gemini_to_octophone(
     *,
     mirror_transcripts: bool = True,
     on_tool_call: ToolCallHandler | None = None,
+    on_transcript: TranscriptHandler | None = None,
 ) -> None:
     """Stream Gemini Live 24 kHz PCM16 audio -> Octophone 48 kHz Opus track + transcripts & barge-in."""
     user_transcript_parts: list[str] = []
@@ -138,26 +165,34 @@ async def pump_gemini_to_octophone(
     speaking = False
 
     async def flush_transcripts() -> None:
-        if not mirror_transcripts:
-            user_transcript_parts.clear()
-            bot_transcript_parts.clear()
-            return
         if user_transcript_parts:
             text = "".join(user_transcript_parts).strip()
             user_transcript_parts.clear()
             if text:
-                try:
-                    await bot.send_transcript(call_id, text, role="user", final=True)
-                except Exception:
-                    pass
+                if on_transcript is not None:
+                    try:
+                        await _maybe_await(on_transcript("user", text))
+                    except Exception:
+                        pass
+                if mirror_transcripts:
+                    try:
+                        await bot.send_transcript(call_id, text, role="user", final=True)
+                    except Exception:
+                        pass
         if bot_transcript_parts:
             text = "".join(bot_transcript_parts).strip()
             bot_transcript_parts.clear()
             if text:
-                try:
-                    await bot.send_transcript(call_id, text, role="bot", final=True)
-                except Exception:
-                    pass
+                if on_transcript is not None:
+                    try:
+                        await _maybe_await(on_transcript("bot", text))
+                    except Exception:
+                        pass
+                if mirror_transcripts:
+                    try:
+                        await bot.send_transcript(call_id, text, role="bot", final=True)
+                    except Exception:
+                        pass
 
     try:
         while not stop.is_set():
@@ -238,6 +273,8 @@ async def _run_bridge(
     video_in: bool,
     mirror_transcripts: bool,
     on_tool_call: ToolCallHandler | None,
+    on_session_ready: SessionReadyHandler | None = None,
+    on_transcript: TranscriptHandler | None = None,
 ) -> None:
     stop = asyncio.Event()
     pump_tasks: list[asyncio.Task[Any]] = []
@@ -272,9 +309,13 @@ async def _run_bridge(
                     stop,
                     mirror_transcripts=mirror_transcripts,
                     on_tool_call=on_tool_call,
+                    on_transcript=on_transcript,
                 )
             )
         )
+
+        if on_session_ready is not None:
+            await _maybe_await(on_session_ready(live))
 
         if greeting:
             await live.send_realtime_input(text=greeting)
@@ -304,6 +345,8 @@ async def bridge_gemini_live(
     video_in: bool = False,
     mirror_transcripts: bool = True,
     on_tool_call: ToolCallHandler | None = None,
+    on_session_ready: SessionReadyHandler | None = None,
+    on_transcript: TranscriptHandler | None = None,
     leave_on_exit: bool = True,
 ) -> None:
     """
@@ -323,6 +366,8 @@ async def bridge_gemini_live(
                 video_in=video_in,
                 mirror_transcripts=mirror_transcripts,
                 on_tool_call=on_tool_call,
+                on_session_ready=on_session_ready,
+                on_transcript=on_transcript,
             )
         else:
             key = api_key or os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")
@@ -344,6 +389,8 @@ async def bridge_gemini_live(
                     video_in=video_in,
                     mirror_transcripts=mirror_transcripts,
                     on_tool_call=on_tool_call,
+                    on_session_ready=on_session_ready,
+                    on_transcript=on_transcript,
                 )
     finally:
         if leave_on_exit:
@@ -355,6 +402,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
     "bridge_gemini_live",
     "build_live_config",
+    "inject_gemini_context",
     "pump_audio_to_gemini",
     "pump_gemini_to_octophone",
     "pump_video_to_gemini",

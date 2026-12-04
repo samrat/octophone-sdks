@@ -26,6 +26,10 @@ say "Build passed" -o - --data-format=LEI16@16000 \
 # 3. Live voice call — connects to OpenAI/Gemini directly from your machine
 OCTOPHONE_TOKEN=op_... uvx octophone bridge --openai --ring
 OCTOPHONE_TOKEN=op_... uvx --from "octophone[gemini]" octophone bridge --gemini --ring
+
+# 4. MCP server for Claude Code / Antigravity / Cursor (live WebRTC calls + mid-call context injection)
+OCTOPHONE_TOKEN=op_... OPENAI_API_KEY=... uvx octophone mcp --openai
+OCTOPHONE_TOKEN=op_... GEMINI_API_KEY=... uvx --from "octophone[gemini]" octophone mcp --gemini
 ```
 
 > **Runs locally — your AI keys never touch Octophone.** `octophone bridge` opens two independent connections from your machine: `OCTOPHONE_TOKEN` connects to Octophone for WebRTC signaling, while `GEMINI_API_KEY` / `OPENAI_API_KEY` connects directly to Google or OpenAI ([`gemini.py`](./python/octophone/gemini.py) · [`openai.py`](./python/octophone/openai.py)). Published to PyPI from this repo via GitHub Actions Trusted Publishing (PEP 740 attestations).
